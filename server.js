@@ -4,9 +4,29 @@ const DB=process.env.DATA_FILE||path.join(__dirname,'data.json');
 let D={users:{},prof:{},S:[{n:'Yabbled HQ',l:'Y',owner:'',c:{'Text Channels':['general','announcements','memes'],'Voice Channels':['Lounge']}}],M:{}};
 try{D=Object.assign(D,JSON.parse(fs.readFileSync(DB,'utf8')))}catch(e){}
 D.sess=D.sess||{};D.rel=D.rel||{};D.reports=D.reports||[];
-let dirty=false;const save=()=>{dirty=true};
-const flush=()=>{if(dirty){dirty=false;try{fs.writeFileSync(DB,JSON.stringify(D))}catch(e){}}};
-setInterval(flush,5000);process.on('SIGTERM',()=>{flush();process.exit(0)});
+let dirty=false,flushing=false,loaded=false,pool=null;const dirtyM=new Set();
+const save=()=>{dirty=true};
+const core=()=>{const c=Object.assign({},D);delete c.M;return c};
+const UP='INSERT INTO kv(key,val) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET val=$2';
+async function initDB(){
+ const url=process.env.DATABASE_URL;if(!url)return;
+ let pg;try{pg=require(process.env.PG_MODULE_PATH||'pg')}catch(e){
+  try{require('child_process').execSync('npm install pg@8 --prefix /tmp/pgmod --no-audit --no-fund --silent',{stdio:'inherit'});pg=require('/tmp/pgmod/node_modules/pg')}
+  catch(e2){throw new Error('database driver unavailable: '+e2.message)}}
+ pool=new pg.Pool({connectionString:url,ssl:/\.render\.com/.test(url)?{rejectUnauthorized:false}:false,max:3});
+ await pool.query('CREATE TABLE IF NOT EXISTS kv(key text PRIMARY KEY,val jsonb NOT NULL)');
+ const r=await pool.query('SELECT key,val FROM kv');
+ for(const row of r.rows){if(row.key==='core')Object.assign(D,row.val);else if(row.key.startsWith('M:'))D.M[row.key.slice(2)]=row.val}
+ D.sess=D.sess||{};D.rel=D.rel||{};D.reports=D.reports||[];D.M=D.M||{};
+ console.log('Loaded from database:',Object.keys(D.users).length,'users,',Object.keys(D.M).length,'chats')}
+async function flush(){
+ if(flushing||(!dirty&&!dirtyM.size))return;flushing=true;const d=dirty,ks=[...dirtyM];dirty=false;dirtyM.clear();
+ try{
+  if(pool){if(d)await pool.query(UP,['core',JSON.stringify(core())]);for(const k of ks)if(D.M[k])await pool.query(UP,['M:'+k,JSON.stringify(D.M[k])])}
+  else fs.writeFileSync(DB,JSON.stringify(D))
+ }catch(e){console.log('Save failed:',e.message);dirty=dirty||d;ks.forEach(k=>dirtyM.add(k))}
+ flushing=false}
+setInterval(flush,3000);process.on('SIGTERM',async()=>{await flush();process.exit(0)});
 const page=()=>{for(const p of [path.join(__dirname,'app.html'),path.join(__dirname,'index.html'),path.join(__dirname,'index (10).html'),path.join(__dirname,'public','index.html')])if(fs.existsSync(p))return fs.readFileSync(p);return 'index.html is missing'};
 const srv=http.createServer((q,r)=>{if(q.url==='/healthz'){r.end('ok');return}
  r.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-cache','x-content-type-options':'nosniff'});r.end(page())});
@@ -28,7 +48,8 @@ const clean=s=>String(s).replace(/[\/|"'<>`\\&]/g,'').trim();
 const IMG=/^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+\/=]+$/,HEX=/^#[0-9a-fA-F]{3,8}$/;
 function cleanRx(n,o,u){const r={};for(const e of new Set([...Object.keys(o||{}),...Object.keys(n)])){if(e.length>8||/[<>"'&`\\]/.test(e)||Object.keys(r).length>=20)continue;
  const l=((o||{})[e]||[]).filter(x=>x!==u);if(Array.isArray(n[e])&&n[e].includes(u))l.push(u);if(l.length)r[e]=l}return r}
-function auth(w,m){const fail=e=>{send(w,{t:'auth',ok:false,err:e});if(++w.f>5)w.close()};
+function auth(w,m){
+ if(!loaded){send(w,{t:'auth',ok:false,err:'Server is starting up. Try again in a few seconds.'});w.close();return}const fail=e=>{send(w,{t:'auth',ok:false,err:e});if(++w.f>5)w.close()};
  if(m.mode==='token'){const tk=String(m.tok||''),s=D.sess[sh(tk)];if(!s||s.exp<Date.now()||!D.users[s.u])return fail('Session expired. Please log in again.');s.exp=Date.now()+30*864e5;w.u=s.u;save();return finish(w,tk)}
  const u=String(m.u||'').trim(),p=String(m.p||'');
  if(!/^[A-Za-z0-9_]{3,20}$/.test(u))return fail('Username must be 3-20 letters, numbers or _.');
@@ -80,12 +101,12 @@ function handle(w,m){const u=w.u;
   const g=m.m,raw=String(g[1]||''),img=/^\[img\]data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+\/=]+$/.test(raw)&&raw.length<=280000,t=img?raw:raw.slice(0,2000);if(!t.trim())return;
   const id=String(g[6]||crypto.randomUUID()).slice(0,40);if((D.M[m.k]||[]).some(x=>x[6]===id))return;
   const msg=[u,t,'',g[3]?String(g[3]).slice(0,100):null,{},0,id,Date.now()];
-  const a=D.M[m.k]=D.M[m.k]||[];a.push(msg);if(a.length>500)a.shift();save();bc(m.k,{t:'add',k:m.k,m:msg})}
+  const a=D.M[m.k]=D.M[m.k]||[];a.push(msg);if(a.length>500)a.shift();save();dirtyM.add(m.k);bc(m.k,{t:'add',k:m.k,m:msg})}
  else if(m.t==='upd'&&okKey(m.k,u)){const x=(D.M[m.k]||[]).find(y=>y[6]===m.id);if(!x)return;
   if(m.text!=null&&x[0]===u){x[1]=String(m.text).slice(0,2000);x[5]=1}
   if(m.rx&&typeof m.rx==='object')x[4]=cleanRx(m.rx,x[4],u);
-  save();bc(m.k,{t:'upd',k:m.k,m:x})}
- else if(m.t==='del'&&okKey(m.k,u)){const a=D.M[m.k]||[],i=a.findIndex(y=>y[6]===m.id&&y[0]===u);if(i<0)return;a.splice(i,1);save();bc(m.k,{t:'del',k:m.k,id:m.id})}
+  save();dirtyM.add(m.k);bc(m.k,{t:'upd',k:m.k,m:x})}
+ else if(m.t==='del'&&okKey(m.k,u)){const a=D.M[m.k]||[],i=a.findIndex(y=>y[6]===m.id&&y[0]===u);if(i<0)return;a.splice(i,1);save();dirtyM.add(m.k);bc(m.k,{t:'del',k:m.k,id:m.id})}
  else if(m.t==='servers'&&Array.isArray(m.S)){
   for(const s of m.S.slice(0,100)){if(!s||typeof s.n!=='string')continue;const n=clean(s.n).slice(0,30);if(!n)continue;
    let x=D.S.find(y=>y.n===n);
@@ -106,3 +127,6 @@ wss.on('connection',w=>{clients.add(w);w.f=0;w.ts=[];
   const n=Date.now();w.ts=w.ts.filter(x=>n-x<10000);if(w.ts.length>=25)return;w.ts.push(n);
   try{handle(w,m)}catch(e){}})});
 srv.listen(process.env.PORT||3000,()=>console.log('Yabbled listening'));
+(async()=>{for(let i=1;;i++){try{await initDB();break}catch(e){console.log('Database not ready (try '+i+'):',e.message);try{if(pool)await pool.end()}catch(x){}pool=null;
+  if(i>=12){console.log('GIVING UP on the database: saving to a file instead (data will not survive restarts)');break}await new Promise(r=>setTimeout(r,5000))}}
+ loaded=true;console.log('Ready')})();
