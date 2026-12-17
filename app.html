@@ -408,6 +408,7 @@ $('ab').onclick=function(){$('af').click()};$('af').onchange=function(){sendImg(
 $('in').addEventListener('paste',function(e){var it=(e.clipboardData||{}).items||[];for(var i=0;i<it.length;i++)if(it[i].type.indexOf('image')==0){sendImg(it[i].getAsFile());e.preventDefault();return}});
 $('chat').addEventListener('dragover',function(e){e.preventDefault()});
 $('chat').addEventListener('drop',function(e){e.preventDefault();sendImg(e.dataTransfer.files[0])});
+G.__toast=toast;G.__decorate=decorate;G.__UN=UN;
 })();
 
 /* stay signed in */
@@ -427,6 +428,96 @@ var _s=G.settings;G.settings=function(){_s();var bt=document.querySelector('#md 
  bt.insertAdjacentHTML('beforebegin',"<a id='lgo' style='display:block;color:#ed4245;cursor:pointer;margin:4px 0 12px'>Log out</a>");
  $('lgo').onclick=function(){off=true;var t=gt();try{G.tx({t:'logout',tok:t})}catch(e){}clr();setTimeout(function(){location.reload()},150)}};
 tokenAuth();
+})();
+
+/* friends, block, report, black and white icons */
+(function(){
+var G=window,REL={f:[],i:[],o:[],b:[]},seen=false,Opened={};
+var OKI=/^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+\/=]+$/,OKC=/^#[0-9a-fA-F]{3,8}$/;
+var st=document.createElement('style');
+st.textContent=".ib,.tb span,#eb,#ab,.ch span,.srv[data-add],#cc button,.cs b,.fx b,.rbar span{filter:grayscale(1)}.fadd{display:flex;gap:6px;padding:0 4px 8px}.fadd input{flex:1;min-width:0;background:var(--ter);border:0;border-radius:4px;padding:6px 8px;color:var(--txt);outline:0;font:inherit;font-size:13px}.fadd button{background:var(--blu);color:#fff;border:0;border-radius:4px;padding:0 10px;cursor:pointer}.fx{margin-left:auto;display:flex;gap:6px}.fx b{cursor:pointer;padding:0 4px;border-radius:3px;font-weight:400}.fx b:hover{background:var(--hov)}.ch.off{opacity:.55}.ch small{margin-left:auto;color:var(--mut);font-size:11px}.ua{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.ua button{background:var(--hov);color:var(--txt);border:0;border-radius:4px;padding:8px 14px;cursor:pointer;font:inherit}.ua button.dg{background:#ed4245;color:#fff}.m .av,.m>div>b,.mm{cursor:pointer}";
+document.head.appendChild(st);
+function toast(m){if(G.__toast)G.__toast(m)}
+function relOf(u){return REL.b.indexOf(u)>-1?'blocked':REL.f.indexOf(u)>-1?'friend':REL.i.indexOf(u)>-1?'in':REL.o.indexOf(u)>-1?'out':'none'}
+function bgOf(b){return b&&(OKI.test(b)||OKC.test(b))?G.bgv(b):'#5865f2'}
+function nm(n){return G.esc(G.dispName(n))}
+function conv(n){for(var k in G.M)if(k.indexOf('dm/')==0&&k.slice(3).split('|').indexOf(n)>-1)return true;return false}
+function validDM(n){return !!n&&(REL.f.indexOf(n)>-1||Opened[n]||conv(n))}
+/* safe avatars */
+G.av=function(n){var p=n==G.me?G.P:(G.UP[n]||{});if(p.avatar&&OKI.test(p.avatar))return "<div class='av' style='background:url("+p.avatar+") center/cover'></div>";return "<div class='av' style='background:"+G.col(n)+"'>"+G.esc(n[0].toUpperCase())+"</div>"};
+/* member list with clickable names */
+G.members=function(){var all=[G.me].concat(G.F).filter(function(x,i,a){return a.indexOf(x)==i}),on=G.onl||[],o=all.filter(function(n){return on.indexOf(n)>-1}),f=all.filter(function(n){return on.indexOf(n)<0});
+ var r=function(n,c){return "<div class='mm"+(c?' off':'')+"' data-u='"+n+"'>"+G.av(n)+nm(n)+"</div>"};
+ $('mem').innerHTML="<div class='cat'>Online \u2014 "+o.length+"</div>"+o.map(function(n){return r(n,0)}).join('')+"<div class='cat'>Offline \u2014 "+f.length+"</div>"+f.map(function(n){return r(n,1)}).join('')};
+/* home sidebar: add friend, pending, friends */
+function homeList(){
+ var old=$('fi'),v=old?old.value:'',foc=old&&document.activeElement===old,on=G.onl||[];
+ var cv={};for(var k in G.M)if(k.indexOf('dm/')==0)k.slice(3).split('|').forEach(function(x){if(x!=G.me)cv[x]=1});
+ if(G.cc&&Opened[G.cc])cv[G.cc]=1;
+ var oth=Object.keys(cv).filter(function(x){return relOf(x)=='none'});
+ var av2=function(n){return G.av(n).replace("class='av'","class='av' data-u='"+n+"'")};
+ var h="<div class='fadd'><input id='fi' placeholder='Add friend by username' maxlength='20' autocomplete='off'><button id='fgo'>Add</button></div>";
+ var pend=REL.i.length+REL.o.length;
+ if(pend){h+="<div class='cat'>Pending \u2014 "+pend+"</div>";
+  REL.i.forEach(function(n){h+="<div class='ch'>"+av2(n)+"<span style='color:var(--txt)'>"+nm(n)+"</span><span class='fx'><b data-fa='friend_accept' data-n='"+n+"' title='Accept'>\u2713</b><b data-fa='friend_decline' data-n='"+n+"' title='Decline'>\u2715</b></span></div>"});
+  REL.o.forEach(function(n){h+="<div class='ch'>"+av2(n)+"<span style='color:var(--mut)'>"+nm(n)+"</span><small>Request sent</small><span class='fx'><b data-fa='friend_cancel' data-n='"+n+"' title='Cancel'>\u2715</b></span></div>"})}
+ var fr=REL.f.slice().sort(function(a,b){return (on.indexOf(b)>-1)-(on.indexOf(a)>-1)});
+ h+="<div class='cat'>Friends \u2014 "+fr.length+"</div>";
+ if(!fr.length)h+="<div style='color:var(--mut);font-size:13px;padding:4px 8px'>No friends yet. Add someone by username above.</div>";
+ fr.forEach(function(n){h+="<div class='ch"+(n==G.cc?' on':'')+(on.indexOf(n)<0?' off':'')+"' data-c='"+n+"'>"+av2(n)+"<span>"+nm(n)+"</span></div>"});
+ if(oth.length){h+="<div class='cat'>Other conversations</div>";oth.forEach(function(n){h+="<div class='ch"+(n==G.cc?' on':'')+"' data-c='"+n+"'>"+av2(n)+"<span>"+nm(n)+"</span></div>"})}
+ $('chans').innerHTML=h;var ni=$('fi');ni.value=v;if(foc)ni.focus()}
+function homeBadge(){var el=document.querySelector("#servers .srv[data-s='-1']");if(!el)return;var t=REL.i.length,UN=G.__UN||{};for(var k in UN)if(k.indexOf('dm/')==0)t+=UN[k];
+ var o=el.querySelector('.ub');if(o)o.remove();if(t)el.insertAdjacentHTML('beforeend','<i class="ub sb">'+(t>99?'99+':t)+'</i>')}
+var _d=G.draw;G.draw=function(){
+ if(G.cs<0&&!validDM(G.cc))G.cc=REL.f[0]||'';
+ _d();
+ if(G.cs<0)homeList();
+ var inp=$('in');if(G.cs<0&&(!G.cc||REL.b.indexOf(G.cc)>-1)){inp.disabled=true;inp.placeholder=!G.cc?'Pick a friend to message':'You blocked this user \u2014 unblock them to chat'}else inp.disabled=false;
+ if(G.__decorate)G.__decorate();homeBadge()};
+/* messages: remember authors, hide blocked users, report flag */
+var _m=G.drawMsgs;G.drawMsgs=function(){_m();
+ var ms=G.msgs().filter(function(m){return !(G.q&&(m[1]+m[0]).toLowerCase().indexOf(G.q)<0)}),els=document.querySelectorAll('#msgs .m');
+ if(els.length!=ms.length)return;
+ els.forEach(function(el,i){var m=ms[i];el.dataset.u=m[0];el.dataset.mid=m[6]||'';
+  if(REL.b.indexOf(m[0])>-1){el.style.display='none';return}
+  var tb=el.querySelector('.tb');if(tb&&m[0]!=G.me&&m[6])tb.insertAdjacentHTML('beforeend',"<span data-f='rep' title='Report message'>\uD83D\uDEA9</span>")})};
+/* cards and actions */
+function reportDlg(u,k,id){G.modal('Report '+u,"<label>Reason</label><select id='rr'><option>Spam</option><option>Harassment or bullying</option><option>Inappropriate content</option><option>Impersonation</option><option>Other</option></select><input id='rn' placeholder='Details (optional)' maxlength='200'>",function(){G.tx({t:'report',u:u,k:k||null,id:id||null,reason:$('rr').value,note:$('rn').value.trim()})})}
+function ucard(u){
+ if(u==G.me){G.card();return}
+ var p=G.UP[u]||{},r=relOf(u),n2=G.dispName(u);
+ var A={friend:[['Message','msg'],['Unfriend','friend_remove','dg'],['Block','block','dg'],['Report','rep']],in:[['Accept','friend_accept'],['Decline','friend_decline'],['Block','block','dg'],['Report','rep']],out:[['Cancel request','friend_cancel'],['Block','block','dg'],['Report','rep']],blocked:[['Unblock','unblock'],['Report','rep']],none:[['Add Friend','friend_add'],['Message','msg'],['Block','block','dg'],['Report','rep']]}[r];
+ var h="<div style='margin:-24px -24px 0;height:100px;border-radius:5px 5px 0 0;background:"+bgOf(p.banner)+"'></div><div>"+G.av(u).replace("class='av'","class='av big'")+"<b style='color:var(--hd);font-size:20px;display:block'>"+G.esc(n2)+"</b>"+(n2!=u?"<small style='color:var(--mut)'>"+G.esc(u)+"</small>":"")+"<p style='margin:8px 0 0'>"+G.esc(p.bio||'No bio yet.')+"</p></div><div class='ua'>"+A.map(function(a){return "<button data-ua='"+a[1]+"'"+(a[2]?" class='dg'":'')+">"+a[0]+"</button>"}).join('')+"</div>";
+ G.modal('',h,function(){});
+ $('md').querySelectorAll('[data-ua]').forEach(function(b){b.onclick=function(){var a=this.dataset.ua,d=$('md');
+  if(a=='rep'){d.style.display='none';reportDlg(u);return}
+  if(a=='block'&&!this.dataset.sure){this.dataset.sure=1;this.textContent='Click again to block';return}
+  if(a=='msg'){Opened[u]=1;d.style.display='none';G.cs=-1;G.cc=u;G.draw();return}
+  G.tx({t:a,u:u});d.style.display='none'}})}
+function addF(){var v=$('fi').value.trim();if(!v)return;G.tx({t:'friend_add',u:v});$('fi').value=''}
+$('chans').addEventListener('click',function(e){
+ var fa=e.target.closest('[data-fa]');if(fa){e.stopPropagation();G.tx({t:fa.dataset.fa,u:fa.dataset.n});return}
+ var u=e.target.closest('.av[data-u]');if(u){e.stopPropagation();ucard(u.dataset.u);return}
+ if(e.target.closest('#fgo')){e.stopPropagation();addF();return}
+ var c=e.target.closest('[data-c]');if(c&&G.cs<0)Opened[c.dataset.c]=1},true);
+$('chans').addEventListener('keydown',function(e){if(e.key=='Enter'&&e.target.id=='fi')addF()});
+$('mem').addEventListener('click',function(e){var t=e.target.closest('[data-u]');if(t)ucard(t.dataset.u)});
+$('msgs').addEventListener('click',function(e){
+ var f=e.target.closest('[data-f=rep]');if(f){var el=f.closest('.m');reportDlg(el.dataset.u,G.key(),el.dataset.mid);return}
+ var t=e.target.closest('.m>div>b, .m .av');if(t){var e2=t.closest('.m');if(e2&&e2.dataset.u)ucard(e2.dataset.u)}});
+/* server messages */
+var _r=G.rcv;G.rcv=function(m){
+ if(m.t=='rel'){var pv=REL;REL={f:m.f||[],i:m.i||[],o:m.o||[],b:m.b||[]};
+  if(seen){REL.i.forEach(function(u){if(pv.i.indexOf(u)<0){toast(u+' sent you a friend request');G.snd('msg')}});REL.f.forEach(function(u){if(pv.f.indexOf(u)<0)toast('You and '+u+' are now friends')})}
+  seen=true;G.draw();return}
+ if(m.t=='note'){toast(m.m);return}
+ if(m.t=='rej'){var a=G.M[m.k];if(a){G.M[m.k]=a.filter(function(x){return x[6]!=m.id});G.lastM=G.snapAll();if(G.key()==m.k)G.drawMsgs()}return}
+ _r(m)};
+/* blocked list in settings */
+var _s=G.settings;G.settings=function(){_s();var bt=document.querySelector('#md .bt');if(!bt||!REL.b.length)return;
+ bt.insertAdjacentHTML('beforebegin',"<label>Blocked users</label>"+REL.b.map(function(n){return "<div class='cs'><span style='width:auto;flex:1'>"+G.esc(n)+"</span><a data-ubk='"+n+"'>Unblock</a></div>"}).join(''));
+ $('md').querySelectorAll('[data-ubk]').forEach(function(a){a.onclick=function(){G.tx({t:'unblock',u:this.dataset.ubk});this.parentNode.remove()}})};
 })();
 
 </script></body></html>
